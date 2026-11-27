@@ -1,0 +1,1022 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>rust_oa · 弹窗与字体专项优化（交互原型）</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* ============================================================
+   设计令牌 —— 延续「工业实用」方向，本页聚焦弹窗 / 抽屉 / 字体
+   ============================================================ */
+:root{
+  --bg:#EEF1ED; --surface:#FFFFFF; --surface-2:#F8FAF7; --surface-3:#EFF2ED;
+  --text:#121820; --text-2:#4E5866; --text-3:#7C8794;
+  --line:#DFE4DC; --line-2:#C6CEC4; --line-3:#AEB8AC;
+  --accent:#2F5BEA; --accent-ink:#FFFFFF; --accent-soft:#EAF0FF; --accent-deep:#1D3FB5;
+  --ok:#0B7A54; --ok-bg:#E5F3EC; --warn:#97600A; --warn-bg:#FAF0DD;
+  --danger:#B8372A; --danger-bg:#FBE9E6;
+  --font-sans:'Noto Sans SC','PingFang SC','Microsoft YaHei',sans-serif;
+  --font-mono:'IBM Plex Mono',ui-monospace,Consolas,monospace;
+  --radius:10px; --radius-sm:6px; --radius-xs:4px;
+  --sh-1:0 1px 2px rgba(16,22,30,.06);
+  --sh-2:0 12px 28px rgba(16,22,30,.12),0 2px 6px rgba(16,22,30,.07);
+  --sh-3:0 28px 70px rgba(16,22,30,.26),0 6px 16px rgba(16,22,30,.12);
+  --ease:cubic-bezier(.16,1,.3,1);
+  --dur:340ms;
+}
+[data-theme="dark"]{
+  --bg:#0C0F13; --surface:#161A20; --surface-2:#1C2129; --surface-3:#232A33;
+  --text:#ECF0F5; --text-2:#A6AFBC; --text-3:#798491;
+  --line:#292F38; --line-2:#3A434F; --line-3:#4E5967;
+  --accent:#7794FF; --accent-ink:#0C1018; --accent-soft:#1C2749; --accent-deep:#9CB1FF;
+  --ok:#4ED0A2; --ok-bg:#123027; --warn:#E0A94C; --warn-bg:#332613;
+  --danger:#F07D6E; --danger-bg:#361B18;
+  --sh-2:0 12px 28px rgba(0,0,0,.44),0 2px 6px rgba(0,0,0,.3);
+  --sh-3:0 28px 70px rgba(0,0,0,.62),0 6px 16px rgba(0,0,0,.44);
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{background:var(--bg)}
+body{
+  font-family:var(--font-sans);color:var(--text);background:var(--bg);
+  font-size:14px;line-height:1.7;-webkit-font-smoothing:antialiased;
+  letter-spacing:.01em;
+}
+button,input,textarea,select{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:var(--radius-xs)}
+.mono{font-family:var(--font-mono);font-variant-numeric:tabular-nums}
+
+/* ============ 原型外壳 ============ */
+.proto-top{
+  position:sticky;top:0;z-index:50;height:56px;display:flex;align-items:center;
+  gap:16px;padding:0 22px;background:var(--surface);border-bottom:1px solid var(--line);
+}
+.proto-mark{display:flex;align-items:center;gap:10px;font-weight:700;letter-spacing:-.02em;white-space:nowrap}
+.proto-mark b{display:grid;place-items:center;width:28px;height:28px;background:var(--text);color:var(--surface);border-radius:6px;font-family:var(--font-mono);font-size:13px}
+.proto-mark span{font-size:14px}
+.proto-mark em{font-style:normal;font-family:var(--font-mono);font-size:10px;color:var(--text-3);font-weight:500;letter-spacing:.06em;margin-left:4px}
+.proto-tabs{display:flex;gap:2px;margin-left:14px;height:100%}
+.proto-tab{position:relative;background:none;border:0;color:var(--text-2);font-size:13px;font-weight:500;padding:0 15px;height:100%;transition:color 160ms;white-space:nowrap}
+.proto-tab:hover{color:var(--text)}
+.proto-tab.on{color:var(--text);font-weight:600}
+.proto-tab.on::after{content:"";position:absolute;left:14px;right:14px;bottom:-1px;height:2px;background:var(--accent)}
+.proto-top-right{margin-left:auto;display:flex;align-items:center;gap:8px}
+.icon-btn{width:34px;height:34px;display:grid;place-items:center;background:var(--surface-2);border:1px solid var(--line);border-radius:var(--radius-sm);color:var(--text-2);font-size:15px;transition:background 160ms,color 160ms}
+.icon-btn:hover{background:var(--surface-3);color:var(--text)}
+.proto-stage{padding:24px 30px 70px;max-width:1360px;margin:0 auto}
+
+/* ============ 说明横幅 ============ */
+.brief{display:grid;grid-template-columns:1fr auto;gap:20px;align-items:center;padding:16px 20px;margin-bottom:22px;background:var(--surface);border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:var(--radius)}
+.brief h2{font-size:14px;font-weight:700;letter-spacing:-.01em;margin-bottom:4px}
+.brief p{font-size:12.5px;color:var(--text-2);line-height:1.65;max-width:820px}
+.brief .kv{font-family:var(--font-mono);font-size:11px;color:var(--text-3);white-space:nowrap;line-height:1.9;border-left:1px solid var(--line);padding-left:18px}
+.brief .kv b{color:var(--accent);font-weight:600}
+
+/* ============ 视图 ============ */
+.view{display:none}
+.view.on{display:block;animation:viewIn 460ms var(--ease) both}
+@keyframes viewIn{from{opacity:0;transform:translateY(9px)}to{opacity:1;transform:none}}
+
+/* ============ 场景底页（模拟真实 OA 页面，作为弹窗背景） ============ */
+.scene{min-height:600px;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);overflow:hidden;box-shadow:var(--sh-1);position:relative}
+.scene-bar{height:46px;display:flex;align-items:center;gap:10px;padding:0 18px;border-bottom:1px solid var(--line);font-size:12px;color:var(--text-3)}
+.scene-bar b{color:var(--text-2);font-weight:600}
+.scene-body{padding:26px 28px;background:var(--surface)}
+.scene-title{font-size:19px;font-weight:700;letter-spacing:-.02em;margin-bottom:6px}
+.scene-sub{font-size:12.5px;color:var(--text-2);margin-bottom:22px}
+.scene-actions{display:flex;gap:10px;flex-wrap:wrap}
+
+/* ============ 触发器卡片 ============ */
+.trigger-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-bottom:4px}
+.trigger{position:relative;text-align:left;padding:20px;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);transition:border-color 180ms,transform 180ms,box-shadow 180ms;overflow:hidden}
+.trigger::after{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--accent);opacity:0;transition:opacity 180ms}
+.trigger:hover{border-color:var(--accent);transform:translateY(-2px);box-shadow:var(--sh-2)}
+.trigger:hover::after{opacity:1}
+.trigger .n{font-family:var(--font-mono);font-size:10px;letter-spacing:.1em;color:var(--accent);font-weight:600}
+.trigger h4{font-size:15px;font-weight:700;letter-spacing:-.015em;margin:7px 0 5px}
+.trigger p{font-size:12px;color:var(--text-2);line-height:1.6}
+.trigger .arrow{position:absolute;right:18px;top:18px;color:var(--text-3);font-size:16px;transition:transform 180ms,color 180ms}
+.trigger:hover .arrow{transform:translateX(3px);color:var(--accent)}
+
+/* ============ 通用按钮 ============ */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;height:38px;padding:0 16px;border-radius:var(--radius-sm);border:1px solid var(--line-2);background:var(--surface);color:var(--text);font-size:13px;font-weight:500;transition:background 150ms,border-color 150ms,transform 120ms}
+.btn:hover{background:var(--surface-3)}
+.btn:active{transform:translateY(1px)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:600}
+.btn.primary:hover{background:var(--accent-deep);border-color:var(--accent-deep)}
+.btn.ghost{border-color:transparent;background:transparent;color:var(--text-2)}
+.btn.ghost:hover{background:var(--surface-3);color:var(--text)}
+.btn.sm{height:34px;padding:0 13px;font-size:12.5px}
+.btn.block{width:100%}
+
+/* ============ 遮罩 + 弹窗（核心：改后样式） ============ */
+.overlay{position:fixed;inset:0;z-index:100;background:rgba(10,14,20,.52);backdrop-filter:blur(4px);display:none;align-items:center;justify-content:center;padding:24px}
+.overlay.on{display:flex;animation:fade 220ms ease both}
+@keyframes fade{from{opacity:0}to{opacity:1}}
+.overlay.drawer-overlay{justify-content:flex-end;padding:0}
+
+.modal{
+  position:relative;width:min(540px,100%);max-height:90vh;overflow:auto;
+  background:var(--surface);border:1px solid var(--line-2);border-radius:12px;
+  box-shadow:var(--sh-3);animation:pop 380ms var(--ease) both;
+}
+.modal::before{content:"";position:absolute;left:0;right:0;top:0;height:3px;background:var(--accent);border-radius:12px 12px 0 0}
+.modal.wide{width:min(760px,100%)}
+@keyframes pop{from{opacity:0;transform:translateY(16px) scale(.985)}to{opacity:1;transform:none}}
+
+.modal-h{padding:22px 24px 16px;border-bottom:1px solid var(--line);position:relative}
+.modal-h .eyebrow{font-family:var(--font-mono);font-size:10px;letter-spacing:.13em;color:var(--accent);font-weight:600;text-transform:uppercase;margin-bottom:7px}
+.modal-h h3{font-size:21px;font-weight:700;letter-spacing:-.03em;line-height:1.25}
+.modal-h p{font-size:12.5px;color:var(--text-2);margin-top:6px;line-height:1.6}
+.x{position:absolute;top:18px;right:18px;width:32px;height:32px;border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--surface-2);color:var(--text-2);font-size:16px;display:grid;place-items:center;transition:background 150ms,color 150ms}
+.x:hover{background:var(--danger-bg);color:var(--danger);border-color:var(--danger)}
+
+.modal-b{padding:22px 24px 6px}
+.modal-f{padding:16px 24px;display:flex;justify-content:flex-end;gap:10px;background:var(--surface-2);border-top:1px solid var(--line);border-radius:0 0 12px 12px}
+.modal-f .left-note{margin-right:auto;font-family:var(--font-mono);font-size:10.5px;color:var(--text-3);align-self:center}
+
+/* ============ 表单字段（改后） ============ */
+.field{margin-bottom:18px}
+.field > label{display:flex;align-items:center;gap:5px;font-size:13px;font-weight:600;color:var(--text);margin-bottom:8px;letter-spacing:.005em}
+.req{color:var(--danger);font-weight:700;font-size:14px;line-height:1}
+.ctrl{width:100%;height:40px;border:1px solid var(--line-2);border-radius:var(--radius-sm);background:var(--surface);padding:0 12px;font-size:13px;color:var(--text);transition:border-color 160ms,box-shadow 160ms,background 160ms}
+.ctrl::placeholder{color:var(--text-3)}
+.ctrl:hover{border-color:var(--line-3)}
+.ctrl:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+textarea.ctrl{height:auto;min-height:120px;padding:11px 12px;resize:vertical;line-height:1.7}
+.sel{appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M2 4.5 6 8.5 10 4.5' stroke='%237C8794' stroke-width='1.4' fill='none' stroke-linecap='round'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 12px center;padding-right:32px}
+.hint{font-size:11.5px;color:var(--text-2);margin-top:7px;line-height:1.6;display:flex;align-items:flex-start;gap:6px}
+.hint .i{font-family:var(--font-mono);font-size:10px;color:var(--accent);border:1px solid var(--accent);border-radius:50%;width:14px;height:14px;display:grid;place-items:center;flex:none;margin-top:2px;opacity:.8}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.readonly{height:40px;display:flex;align-items:center;padding:0 12px;border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--surface-3);font-size:13px;color:var(--text-2)}
+.readonly .mono{color:var(--text);font-weight:500;letter-spacing:.01em}
+.input-wrap{position:relative}
+.input-wrap .unit{position:absolute;right:12px;top:50%;transform:translateY(-50%);font-family:var(--font-mono);font-size:12px;color:var(--text-3);pointer-events:none}
+.count{font-family:var(--font-mono);font-size:10.5px;color:var(--text-3);text-align:right;margin-top:4px}
+.count b{color:var(--text-2);font-weight:500}
+
+/* 上传区 */
+.upload{border:1.5px dashed var(--line-3);border-radius:var(--radius-sm);background:var(--surface-2);padding:18px;display:flex;align-items:center;justify-content:center;gap:11px;color:var(--text-2);font-size:12.5px;transition:border-color 160ms,background 160ms;cursor:pointer}
+.upload:hover{border-color:var(--accent);background:var(--accent-soft);color:var(--accent)}
+.upload .plus{width:30px;height:30px;display:grid;place-items:center;border:1px solid var(--line-2);border-radius:var(--radius-xs);background:var(--surface);font-size:17px;color:var(--accent)}
+.upload small{display:block;font-size:11px;color:var(--text-3);font-family:var(--font-mono);margin-top:2px}
+
+/* ============ 空态弹窗（重点重做） ============ */
+.empty-wrap{text-align:center;padding:40px 24px 30px;position:relative}
+.empty-ill{width:96px;height:96px;margin:0 auto 22px;position:relative}
+.empty-ill .ring{position:absolute;inset:0;border:1px solid var(--line-2);border-radius:50%}
+.empty-ill .ring::before,.empty-ill .ring::after{content:"";position:absolute;border-radius:50%;background:var(--line-2)}
+.empty-ill .ring::before{width:5px;height:5px;top:-2px;left:50%;transform:translateX(-50%)}
+.empty-ill .ring::after{width:5px;height:5px;bottom:-2px;left:50%;transform:translateX(-50%)}
+.empty-ill .card{position:absolute;left:26px;top:22px;width:44px;height:52px;background:var(--surface);border:1.5px solid var(--accent);border-radius:5px;box-shadow:var(--sh-1)}
+.empty-ill .card i{display:block;height:1.5px;background:var(--accent);opacity:.5;margin:11px 9px 0}
+.empty-ill .card i:nth-child(2){width:20px}
+.empty-ill .card i:nth-child(3){width:26px}
+.empty-ill .badge{position:absolute;right:22px;bottom:20px;width:30px;height:30px;border-radius:50%;background:var(--accent);color:var(--accent-ink);display:grid;place-items:center;font-size:17px;font-weight:600;box-shadow:var(--sh-2);border:3px solid var(--surface)}
+.empty-wrap h4{font-size:17px;font-weight:700;letter-spacing:-.02em;margin-bottom:8px}
+.empty-wrap p{font-size:12.5px;color:var(--text-2);margin-bottom:22px;line-height:1.7}
+.empty-nav{display:flex;align-items:center;justify-content:center;gap:10px;margin-bottom:26px}
+.empty-nav .d{font-family:var(--font-mono);font-size:12px;color:var(--text-2);border:1px solid var(--line);border-radius:var(--radius-sm);padding:5px 10px;background:var(--surface)}
+.empty-nav button{width:32px;height:32px;border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--surface);color:var(--text-2)}
+.empty-nav button:hover{background:var(--surface-3);color:var(--text)}
+
+/* ============ 抽屉 ============ */
+.drawer{position:fixed;top:0;right:0;bottom:0;width:min(520px,100%);z-index:101;background:var(--surface);border-left:1px solid var(--line-2);box-shadow:var(--sh-3);transform:translateX(100%);transition:transform 440ms var(--ease);display:flex;flex-direction:column}
+.drawer.on{transform:none}
+.drawer-h{padding:20px 24px;border-bottom:1px solid var(--line);flex:none}
+.drawer-h .eyebrow{font-family:var(--font-mono);font-size:10px;letter-spacing:.13em;color:var(--accent);font-weight:600;text-transform:uppercase;margin-bottom:7px}
+.drawer-h h3{font-size:20px;font-weight:700;letter-spacing:-.03em}
+.drawer-h .x{top:20px;right:20px}
+.drawer-b{padding:22px 24px;overflow:auto;flex:1}
+.drawer-f{padding:14px 24px;border-top:1px solid var(--line);display:flex;gap:10px;align-items:center;background:var(--surface-2);flex:none}
+.drawer-f .note{font-family:var(--font-mono);font-size:10.5px;color:var(--text-3);margin-right:auto}
+.drawer-f .btn{min-width:96px}
+
+/* ============ 对照区（BEFORE / AFTER） ============ */
+.cmp-block{margin-bottom:22px;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);overflow:hidden}
+.cmp-head{display:flex;align-items:center;gap:10px;padding:12px 18px;border-bottom:1px solid var(--line);background:var(--surface-2)}
+.cmp-head .tag{font-family:var(--font-mono);font-size:10px;color:var(--text-2);border:1px solid var(--line-2);border-radius:4px;padding:2px 7px}
+.cmp-head h4{font-size:13px;font-weight:600}
+.cmp-grid{display:grid;grid-template-columns:1fr 1fr;gap:0}
+.cmp-side{padding:18px}
+.cmp-side + .cmp-side{border-left:1px solid var(--line)}
+.cmp-side.before{background:#FBFAF8}
+[data-theme="dark"] .cmp-side.before{background:#11151A}
+.cmp-label{display:flex;align-items:center;gap:7px;font-family:var(--font-mono);font-size:10px;font-weight:600;letter-spacing:.1em;margin-bottom:14px}
+.cmp-label.bad{color:var(--danger)}
+.cmp-label.good{color:var(--ok)}
+.cmp-label .dot{width:6px;height:6px;border-radius:50%;background:currentColor}
+
+/* 迷你弹窗——改前（Ant 默认风） */
+.mini-old{background:#fff;border-radius:8px;box-shadow:0 4px 18px rgba(0,0,0,.1);border:1px solid #f0f0f0;color:#000;font-family:Arial,'Microsoft YaHei',sans-serif;overflow:hidden}
+.mini-old .mh{padding:13px 16px;font-size:14px;color:#1f1f1f;border-bottom:1px solid #f0f0f0}
+.mini-old .mb{padding:14px 16px}
+.mini-old .fl{font-size:13px;color:#595959;margin-bottom:5px}
+.mini-old .fi{height:30px;border:1px solid #d9d9d9;border-radius:4px;background:#fff;margin-bottom:12px;display:flex;align-items:center;padding:0 10px;font-size:12px;color:#bfbfbf}
+.mini-old .fi.tall{height:66px;align-items:flex-start;padding-top:8px}
+.mini-old .mf{padding:10px 16px;border-top:1px solid #f0f0f0;display:flex;justify-content:flex-end;gap:8px}
+.mini-old .mb-tn{height:28px;padding:0 12px;border-radius:4px;border:1px solid #d9d9d9;background:#fff;color:#595959;font-size:12px}
+.mini-old .mb-pr{height:28px;padding:0 12px;border-radius:4px;border:1px solid #1677ff;background:#1677ff;color:#fff;font-size:12px}
+
+/* 迷你弹窗——改后 */
+.mini-new{background:var(--surface);border:1px solid var(--line-2);border-radius:9px;box-shadow:var(--sh-1);overflow:hidden;position:relative}
+.mini-new::before{content:"";position:absolute;top:0;left:0;right:0;height:3px;background:var(--accent)}
+.mini-new .mh{padding:14px 16px 10px;border-bottom:1px solid var(--line)}
+.mini-new .mh .e{font-family:var(--font-mono);font-size:8px;letter-spacing:.12em;color:var(--accent);font-weight:600;margin-bottom:5px}
+.mini-new .mh h5{font-size:15px;font-weight:700;letter-spacing:-.02em}
+.mini-new .mb{padding:14px 16px 6px}
+.mini-new .fl{font-size:12px;font-weight:600;color:var(--text);margin-bottom:6px}
+.mini-new .fl .req{color:var(--danger)}
+.mini-new .fi{height:34px;border:1px solid var(--line-2);border-radius:5px;background:var(--surface);margin-bottom:11px;display:flex;align-items:center;padding:0 10px;font-size:12px;color:var(--text-3)}
+.mini-new .fi.tall{height:66px;align-items:flex-start;padding-top:8px}
+.mini-new .mf{padding:11px 16px;border-top:1px solid var(--line);display:flex;justify-content:flex-end;gap:8px;background:var(--surface-2)}
+.mini-new .mb-tn{height:30px;padding:0 10px;border-radius:5px;border:0;background:transparent;color:var(--text-2);font-size:12px}
+.mini-new .mb-pr{height:30px;padding:0 13px;border-radius:5px;border:1px solid var(--accent);background:var(--accent);color:var(--accent-ink);font-size:12px;font-weight:600}
+
+.cmp-notes{padding:0 18px 16px}
+.cmp-note{display:flex;gap:9px;font-size:11.5px;color:var(--text-2);padding:5px 0;line-height:1.6}
+.cmp-note b{color:var(--text);font-weight:600}
+.cmp-note .mk{font-family:var(--font-mono);font-size:9px;color:var(--accent);border:1px solid var(--line-2);border-radius:3px;padding:0 5px;flex:none;height:16px;line-height:15px;margin-top:2px}
+
+/* ============ 字体专项 ============ */
+.type-hero{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:26px 28px;margin-bottom:16px;position:relative;overflow:hidden}
+.type-hero::before{content:"Aa";position:absolute;right:24px;bottom:-40px;font-family:var(--font-mono);font-size:180px;font-weight:700;color:var(--accent);opacity:.05;line-height:1}
+.type-hero .lbl{font-family:var(--font-mono);font-size:10px;letter-spacing:.14em;color:var(--accent);font-weight:600;margin-bottom:12px}
+.type-hero .pair{font-size:44px;font-weight:700;letter-spacing:-.035em;line-height:1.15;margin-bottom:14px}
+.type-hero .pair .mono{color:var(--accent)}
+.type-hero p{font-size:13px;color:var(--text-2);max-width:640px;line-height:1.8}
+
+.scale-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.scale-card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:20px 22px}
+.scale-card h4{font-size:13px;font-weight:700;margin-bottom:4px}
+.scale-card .sub{font-size:11px;color:var(--text-3);font-family:var(--font-mono);margin-bottom:14px}
+.scale-row{display:flex;align-items:baseline;gap:14px;padding:9px 0;border-bottom:1px dashed var(--line)}
+.scale-row:last-child{border:0}
+.scale-row .lbl{font-family:var(--font-mono);font-size:10px;color:var(--text-3);width:82px;flex:none}
+.scale-row .sample{color:var(--text)}
+
+.font-toggle{display:flex;gap:8px;align-items:center;margin-bottom:14px}
+.font-toggle button{height:32px;padding:0 13px;border:1px solid var(--line-2);border-radius:var(--radius-sm);background:var(--surface);font-size:12px;transition:all 150ms}
+.font-toggle button.on{background:var(--text);color:var(--surface);border-color:var(--text)}
+.font-demo{padding:22px;border:1px solid var(--line);border-radius:var(--radius);background:var(--surface);transition:font-family 200ms}
+.font-demo h3{font-size:22px;font-weight:700;letter-spacing:-.03em;margin-bottom:8px}
+.font-demo .row{display:flex;gap:14px;padding:7px 0;border-bottom:1px dashed var(--line);font-size:13px}
+.font-demo .row:last-child{border:0}
+.font-demo .row .k{color:var(--text-3);width:96px;flex:none;font-size:12px}
+.font-demo .nums{font-size:19px;font-weight:600;letter-spacing:.02em}
+.font-demo.old{font-family:Arial,'Microsoft YaHei',sans-serif;letter-spacing:0}
+.font-demo.old .nums{font-variant-numeric:proportional-nums}
+.font-demo.new{font-family:var(--font-sans)}
+.font-demo.new .nums{font-family:var(--font-mono);font-variant-numeric:tabular-nums}
+
+.foot-note{margin-top:24px;font-family:var(--font-mono);font-size:10.5px;color:var(--text-3);line-height:1.9;border-top:1px solid var(--line);padding-top:14px}
+
+/* ============ 全谱扩展：危险 / 详情 / 批量 / 命令 / 气泡 / 规范 ============ */
+.modal.danger::before{background:var(--danger)}
+.modal.danger .modal-h .eyebrow{color:var(--danger)}
+.danger-box{display:flex;gap:12px;padding:13px 15px;background:var(--danger-bg);border-left:3px solid var(--danger);border-radius:var(--radius-xs);margin-bottom:18px}
+.danger-box .ic{width:24px;height:24px;flex:none;display:grid;place-items:center;border-radius:50%;background:var(--danger);color:#fff;font-size:14px;font-weight:700}
+.danger-box b{display:block;font-size:13px;font-weight:600;color:var(--danger);margin-bottom:3px}
+.danger-box p{font-size:12px;color:var(--text-2);line-height:1.6}
+.btn.danger{background:var(--danger);border-color:var(--danger);color:#fff}
+.btn.danger:hover{filter:brightness(1.08)}
+
+.detail-art{height:112px;border-radius:8px;background:linear-gradient(120deg,var(--accent-soft),var(--surface-3));border:1px solid var(--line);margin-bottom:18px;display:grid;place-items:center;color:var(--accent);font-size:30px;font-family:var(--font-mono)}
+.detail-meta{display:flex;align-items:center;gap:8px;font-size:11.5px;color:var(--text-3);font-family:var(--font-mono);margin-bottom:14px;padding-bottom:12px;border-bottom:1px dashed var(--line)}
+.detail-body{font-size:13px;line-height:1.9;color:var(--text);white-space:pre-line}
+
+.batch-tip{display:flex;align-items:flex-start;gap:8px;padding:11px 13px;background:var(--accent-soft);border-radius:var(--radius-sm);font-size:12px;color:var(--text-2);margin-bottom:16px;line-height:1.6}
+.batch-tip code{font-family:var(--font-mono);font-size:11px;color:var(--accent);background:var(--surface);padding:1px 5px;border-radius:3px;border:1px solid var(--line)}
+
+.cmd-modal{width:min(560px,100%)!important}
+.cmd-search{height:52px!important;font-size:15px!important;border:0!important;border-bottom:1px solid var(--line)!important;border-radius:0!important;box-shadow:none!important;padding:0 18px!important}
+.cmd-list{max-height:340px;overflow:auto;padding:8px}
+.cmd-list button{width:100%;display:flex;align-items:center;gap:12px;padding:10px 12px;border:0;background:transparent;border-radius:6px;text-align:left;transition:background 140ms}
+.cmd-list button:hover,.cmd-list button.on{background:var(--accent-soft)}
+.cmd-list .ci{width:28px;height:28px;display:grid;place-items:center;border:1px solid var(--line);border-radius:6px;color:var(--accent);font-size:14px;flex:none}
+.cmd-list strong{display:block;font-size:13px;font-weight:600}
+.cmd-list small{display:block;font-size:11px;color:var(--text-3)}
+.cmd-list kbd{margin-left:auto;font-family:var(--font-mono);font-size:10px;color:var(--text-3);border:1px solid var(--line-2);border-radius:3px;padding:1px 5px}
+.cmd-foot{padding:10px 18px;border-top:1px solid var(--line);font-family:var(--font-mono);font-size:10.5px;color:var(--text-3);background:var(--surface-2)}
+
+.pop-demo{display:inline-flex;align-items:center;gap:9px;padding:7px 11px;border:1px solid var(--line-2);border-radius:var(--radius-sm);background:var(--surface);font-size:12.5px;position:relative}
+.pop-demo.danger{color:var(--danger)}
+.pop-box{position:absolute;left:50%;bottom:calc(100% + 10px);transform:translateX(-50%);width:246px;background:var(--surface);border:1px solid var(--line-2);border-radius:9px;box-shadow:var(--sh-2);padding:14px;z-index:2}
+.pop-box::after{content:"";position:absolute;left:50%;bottom:-6px;width:10px;height:10px;background:var(--surface);border-right:1px solid var(--line-2);border-bottom:1px solid var(--line-2);transform:translateX(-50%) rotate(45deg)}
+.pop-box .t{font-size:13px;font-weight:700;margin-bottom:5px}
+.pop-box .d{font-size:11.5px;color:var(--text-2);line-height:1.6;margin-bottom:12px}
+.pop-box .acts{display:flex;justify-content:flex-end;gap:8px}
+.pop-box .acts button{height:28px;padding:0 11px;border-radius:5px;font-size:11.5px;border:1px solid var(--line-2);background:var(--surface)}
+.pop-box .acts button.del{background:var(--danger);border-color:var(--danger);color:#fff}
+
+.spec-cat{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:18px}
+.spec-cat-card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:17px 18px;position:relative;overflow:hidden}
+.spec-cat-card::before{content:"";position:absolute;top:0;left:0;right:0;height:2px;background:var(--c,var(--accent))}
+.spec-cat-card .n{font-family:var(--font-mono);font-size:10px;color:var(--c,var(--accent));font-weight:600;letter-spacing:.08em}
+.spec-cat-card h4{font-size:14px;font-weight:700;letter-spacing:-.01em;margin:7px 0 5px}
+.spec-cat-card .cnt{font-family:var(--font-mono);font-size:22px;font-weight:600;letter-spacing:-.04em;margin:6px 0 3px}
+.spec-cat-card p{font-size:11.5px;color:var(--text-2);line-height:1.6}
+.rule-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-bottom:18px}
+.rule-card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:17px 18px}
+.rule-card .n{font-family:var(--font-mono);font-size:10px;color:var(--accent);font-weight:600}
+.rule-card h4{font-size:13px;font-weight:700;margin:7px 0 10px}
+.rule-card ul{list-style:none}
+.rule-card li{font-size:11.5px;color:var(--text-2);padding:5px 0;border-bottom:1px dashed var(--line);display:flex;gap:8px;line-height:1.55}
+.rule-card li:last-child{border:0}
+.rule-card li::before{content:"·";color:var(--accent);font-weight:700;font-size:14px;line-height:1.2}
+.rule-card li b{color:var(--text);font-weight:600}
+.file-table{width:100%;border-collapse:collapse;font-size:11.5px;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);overflow:hidden}
+.file-table th{background:var(--surface-2);padding:10px 13px;text-align:left;font-size:10.5px;color:var(--text-3);font-weight:600;border-bottom:1px solid var(--line)}
+.file-table td{padding:9px 13px;border-bottom:1px solid var(--line);vertical-align:top;line-height:1.6}
+.file-table tr:last-child td{border-bottom:0}
+.file-table code{font-family:var(--font-mono);font-size:10.5px;color:var(--accent)}
+.file-table .kind{font-family:var(--font-mono);font-size:10px;padding:2px 7px;border-radius:4px;border:1px solid var(--line-2);color:var(--text-2);white-space:nowrap}
+
+@media(max-width:1050px){
+  .spec-cat,.rule-grid{grid-template-columns:1fr 1fr}
+}
+@media(max-width:1050px){
+  .trigger-grid{grid-template-columns:1fr}
+  .cmp-grid{grid-template-columns:1fr}
+  .cmp-side + .cmp-side{border-left:0;border-top:1px solid var(--line)}
+  .scale-grid{grid-template-columns:1fr}
+}
+@media(max-width:720px){
+  .proto-tabs{overflow:auto;max-width:calc(100vw - 150px)}
+  .proto-stage{padding:16px}
+  .brief{grid-template-columns:1fr}
+  .brief .kv{border-left:0;border-top:1px solid var(--line);padding:10px 0 0}
+  .grid2{grid-template-columns:1fr}
+  .modal-h h3{font-size:19px}
+}
+@media(prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation:none!important;transition:none!important}
+}
+</style>
+</head>
+<body>
+
+<!-- ============ 顶部工具栏 ============ -->
+<header class="proto-top">
+  <div class="proto-mark"><b>R</b><span>rust_oa <em>DIALOG / TYPE · 专项优化</em></span></div>
+  <nav class="proto-tabs">
+    <button class="proto-tab on" data-view="modals">弹窗 · 改后</button>
+    <button class="proto-tab" data-view="drawer">抽屉 · 改后</button>
+    <button class="proto-tab" data-view="spectrum">弹窗全谱</button>
+    <button class="proto-tab" data-view="compare">改前 / 改后</button>
+    <button class="proto-tab" data-view="type">字体专项</button>
+  </nav>
+  <div class="proto-top-right">
+    <button class="icon-btn" id="themeBtn" title="切换明暗主题">◐</button>
+  </div>
+</header>
+
+<main class="proto-stage">
+
+  <div class="brief">
+    <div>
+      <h2>弹窗与字体专项优化 · 工业实用方向</h2>
+      <p>针对截图中四类弹窗的重新设计：标题建立层级、说明文字提亮、按钮主次分明、空态给出下一步动作；字体统一为思源黑体（中文）+ IBM Plex Mono（数字/日期/编号），并对字号、字重、字距做系统化处理。点击卡片可打开完整交互弹窗。</p>
+    </div>
+    <div class="kv">中文 <b>Noto Sans SC</b><br>数字/编号 <b>IBM Plex Mono</b><br>强调色 <b>#2F5BEA</b></div>
+  </div>
+
+  <!-- ========== 视图 1：弹窗 ========== -->
+  <section class="view on" id="view-modals">
+    <div class="scene">
+      <div class="scene-bar">工作台 / <b>公告 &amp; 资金 &amp; 日报</b> <span style="margin-left:auto" class="mono">CLICK A CARD ▸</span></div>
+      <div class="scene-body">
+        <div class="scene-title">弹窗交互预览</div>
+        <div class="scene-sub">除截图中 4 类外，我把代码里其余典型弹窗也做了统一改造。点击卡片打开，点遮罩或 Esc 关闭。共 8 类代表样式。</div>
+        <div class="trigger-grid">
+          <button class="trigger" data-open="announce">
+            <span class="arrow">↗</span>
+            <div class="n">FORM / 01</div>
+            <h4>发布公告</h4>
+            <p>标题+正文表单弹窗，看标题层级、必填标记、字数统计与按钮主次。</p>
+          </button>
+          <button class="trigger" data-open="recharge">
+            <span class="arrow">↗</span>
+            <div class="n">FORM / 02</div>
+            <h4>供应商充值</h4>
+            <p>下拉+金额+备注+上传混合表单，看字段间距与金额单位对齐。</p>
+          </button>
+          <button class="trigger" data-open="empty">
+            <span class="arrow">↗</span>
+            <div class="n">EMPTY / 03</div>
+            <h4>日报 · 空态</h4>
+            <p>大尺寸空态弹窗，看空态插画、日期排版与下一步动作。</p>
+          </button>
+          <button class="trigger" data-open="danger">
+            <span class="arrow">↗</span>
+            <div class="n">DANGER / 04</div>
+            <h4>危险操作确认</h4>
+            <p>删除/驳回类二次确认，红色顶栏 + 后果说明 + 危险按钮。</p>
+          </button>
+          <button class="trigger" data-open="textAction">
+            <span class="arrow">↗</span>
+            <div class="n">ACTION / 05</div>
+            <h4>文本操作（工单）</h4>
+            <p>完成/确认/催办共用的文本框弹窗，看操作意图说明与字数。</p>
+          </button>
+          <button class="trigger" data-open="detail">
+            <span class="arrow">↗</span>
+            <div class="n">DETAIL / 06</div>
+            <h4>阅读详情</h4>
+            <p>无底栏的纯阅读弹窗，看元信息分行与正文行距。</p>
+          </button>
+          <button class="trigger" data-open="batch">
+            <span class="arrow">↗</span>
+            <div class="n">BATCH / 07</div>
+            <h4>批量设置倍率</h4>
+            <p>带作用范围提示的批量操作，说明影响对象与留空规则。</p>
+          </button>
+          <button class="trigger" data-open="command">
+            <span class="arrow">↗</span>
+            <div class="n">COMMAND / 08</div>
+            <h4>命令面板</h4>
+            <p>全局搜索弹窗，看无标题栏布局、分组列表与键盘提示。</p>
+          </button>
+        </div>
+        <div style="margin-top:20px;padding:16px 18px;border:1px solid var(--line);border-radius:8px;background:var(--surface-2)">
+          <div style="font-size:12.5px;font-weight:600;margin-bottom:12px">气泡确认（Popconfirm）—— 删除类操作的轻量确认</div>
+          <div style="display:flex;gap:40px;align-items:center;flex-wrap:wrap">
+            <div class="pop-demo danger">删除此客户？
+              <div class="pop-box"><div class="t">删除此客户？</div><div class="d">删除后无法恢复，相关工单与项目引用会保留但不再关联。</div><div class="acts"><button>取消</button><button class="del">删除</button></div></div>
+            </div>
+            <div style="font-size:11.5px;color:var(--text-2);line-height:1.7;max-width:360px">现状：只有一行「删除此客户？」+「删除后无法恢复」，没有说明影响范围。改后：明确写出后果，危险按钮用实色，取消可点，避免误删。</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ========== 视图 2：抽屉 ========== -->
+  <section class="view" id="view-drawer">
+    <div class="scene">
+      <div class="scene-bar">业务管理 / <b>日报发布</b> <span style="margin-left:auto" class="mono">DRAWER ▸</span></div>
+      <div class="scene-body">
+        <div class="scene-title">发布日报 · 右侧抽屉</div>
+        <div class="scene-sub">对应截图中"发布日报"抽屉。标题与操作区分离，只读字段用等宽字体+浅底区分，说明文字提亮。</div>
+        <div class="scene-actions"><button class="btn primary" data-open="report">打开发布日报抽屉 →</button></div>
+        <div style="margin-top:26px;display:grid;grid-template-columns:repeat(3,1fr);gap:14px">
+          <div style="padding:16px;border:1px solid var(--line);border-radius:8px"><div class="mono" style="font-size:10px;color:var(--accent)">01</div><div style="font-size:13px;font-weight:600;margin:6px 0 4px">顶栏重构</div><div style="font-size:11.5px;color:var(--text-2)">标题独占一行，主次按钮明确，取消弱化为文字按钮</div></div>
+          <div style="padding:16px;border:1px solid var(--line);border-radius:8px"><div class="mono" style="font-size:10px;color:var(--accent)">02</div><div style="font-size:13px;font-weight:600;margin:6px 0 4px">只读字段</div><div style="font-size:11.5px;color:var(--text-2)">日期/姓名用等宽字体，浅底标明"系统给定、不可编辑"</div></div>
+          <div style="padding:16px;border:1px solid var(--line);border-radius:8px"><div class="mono" style="font-size:10px;color:var(--accent)">03</div><div style="font-size:13px;font-weight:600;margin:6px 0 4px">底栏信息</div><div style="font-size:11.5px;color:var(--text-2)">固定底栏放字数与自动保存状态，操作不被内容滚动带走</div></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ========== 视图 3：弹窗全谱 ========== -->
+  <section class="view" id="view-spectrum">
+    <div class="brief">
+      <div>
+        <h2>全量梳理 · 代码里到底有多少弹窗</h2>
+        <p>扫描 <code class="mono">web/src</code> 全部页面，共 <b>34 个文件</b>使用了 Modal / Drawer / Popconfirm。它们不是各自独立的问题，而是同一套规范缺失导致的重复表现——因此正确做法是定一套统一规则，而不是逐个改样式。</p>
+      </div>
+      <div class="kv">Modal <b>~19</b><br>Drawer <b>~14</b><br>Popconfirm <b>4</b></div>
+    </div>
+
+    <div class="spec-cat">
+      <div class="spec-cat-card" style="--c:var(--accent)"><div class="n">CATEGORY 01</div><h4>表单弹窗</h4><div class="cnt">~9</div><p>发布公告、供应商充值、邀请协助、添加进度、文本操作、运营状态、可发角色等。</p></div>
+      <div class="spec-cat-card" style="--c:var(--warn)"><div class="n">CATEGORY 02</div><h4>危险 / 确认</h4><div class="cnt">~6</div><p>删除客户/用户/部门/公告的 Popconfirm，驳回等危险文本操作，二次确认。</p></div>
+      <div class="spec-cat-card" style="--c:var(--ok)"><div class="n">CATEGORY 03</div><h4>详情 / 阅读</h4><div class="cnt">~5</div><p>阅读公告、日报详情、联系方式、渠道详情、工单详情（980px 大抽屉）。</p></div>
+      <div class="spec-cat-card" style="--c:var(--p2,#2F6E9E)"><div class="n">CATEGORY 04</div><h4>特殊 / 大面板</h4><div class="cnt">~5</div><p>命令面板、批量倍率/添加模型、代理设置（920px）、模型配置（980px）。</p></div>
+    </div>
+
+    <div class="rule-grid">
+      <div class="rule-card">
+        <div class="n">RULE SET 01</div><h4>头部结构（所有弹窗统一）</h4>
+        <ul>
+          <li><b>3px 顶栏</b>：表单蓝、危险红、详情绿，一眼分辨类型</li>
+          <li><b>eyebrow</b>：等宽小字写「模块 / 用途」，建立第一层</li>
+          <li><b>标题 21px/700</b>，字距 −0.03em，不再 14px 单行</li>
+          <li><b>副标题 12.5px</b>：说明这个操作会影响什么</li>
+          <li>关闭按钮 hover 变红，暗示可销毁</li>
+        </ul>
+      </div>
+      <div class="rule-card">
+        <div class="n">RULE SET 02</div><h4>内容与字段</h4>
+        <ul>
+          <li>字段标签 <b>13px/600</b>，正文 13px/400，用字重分层</li>
+          <li>说明文字 <b>11.5px 但用 text-2</b>，不再淡到看不清</li>
+          <li>数字/金额/日期/字数 <b>IBM Plex Mono 等宽</b></li>
+          <li>必填星号统一 danger 色，位置固定</li>
+          <li>输入框 40px 高，focus 有 3px 强调光晕</li>
+        </ul>
+      </div>
+      <div class="rule-card">
+        <div class="n">RULE SET 03</div><h4>底部与动作</h4>
+        <ul>
+          <li>取消改 <b>文字按钮</b>，主动作保持实色，主次分明</li>
+          <li>主按钮文案带<b>动词</b>：「发布公告 →」而非「发布」</li>
+          <li>危险操作按钮实色红，并配后果说明</li>
+          <li>左侧可放状态信息（草稿/自动保存），右对齐动作</li>
+          <li>底栏固定，内容滚动时按钮不跑</li>
+        </ul>
+      </div>
+    </div>
+
+    <table class="file-table">
+      <thead><tr><th style="width:150px">类型</th><th style="width:270px">文件</th><th>包含的弹窗</th><th style="width:110px">统一改法</th></tr></thead>
+      <tbody>
+        <tr><td><span class="kind">MODAL</span></td><td><code>components/AnnouncementBoard.tsx</code></td><td>发布/编辑公告、阅读公告、可发角色</td><td>表单弹窗 + 详情弹窗</td></tr>
+        <tr><td><span class="kind">MODAL</span></td><td><code>pages/Projects/Reports.tsx</code></td><td>日报详情（900px，含空态）</td><td>空态规范 + 日期等宽</td></tr>
+        <tr><td><span class="kind">MODAL</span></td><td><code>pages/AiOps/Topup.tsx</code></td><td>供应商充值（640px）</td><td>表单弹窗 + 金额等宽</td></tr>
+        <tr><td><span class="kind">MODAL</span></td><td><code>pages/Tickets/TextActionModal.tsx</code></td><td>完成/确认/驳回/补说明/催办（通用）</td><td>文本操作 + danger 变体</td></tr>
+        <tr><td><span class="kind">MODAL</span></td><td><code>pages/Tickets/AssistModal.tsx</code></td><td>邀请协助（含 Alert 提示）</td><td>表单弹窗 + 提示条</td></tr>
+        <tr><td><span class="kind">MODAL</span></td><td><code>pages/Tickets/ProgressModal.tsx</code></td><td>添加处理进度</td><td>表单弹窗</td></tr>
+        <tr><td><span class="kind">MODAL</span></td><td><code>pages/Channels/OpsStatusModal.tsx</code></td><td>运营状态变更</td><td>表单弹窗</td></tr>
+        <tr><td><span class="kind">MODAL</span></td><td><code>pages/Channels/ModelEditor.tsx</code></td><td>批量添加模型、批量倍率、上游模型</td><td>批量操作规范</td></tr>
+        <tr><td><span class="kind">MODAL</span></td><td><code>pages/Suppliers/ProbeModal.tsx</code></td><td>上游模型 / 渠道倍率（840px）</td><td>大弹窗规范</td></tr>
+        <tr><td><span class="kind">MODAL</span></td><td><code>pages/Suppliers/ContactsButton.tsx</code></td><td>联系方式（无底栏）</td><td>详情弹窗</td></tr>
+        <tr><td><span class="kind">MODAL</span></td><td><code>pages/AiOps/AccessModal.tsx</code></td><td>平台运营可见范围</td><td>表单弹窗</td></tr>
+        <tr><td><span class="kind">MODAL</span></td><td><code>pages/Projects/List.tsx</code></td><td>更新项目进度</td><td>表单弹窗</td></tr>
+        <tr><td><span class="kind">MODAL</span></td><td><code>components/CommandPalette.tsx</code></td><td>全局命令面板</td><td>命令面板规范</td></tr>
+        <tr><td><span class="kind">DRAWER</span></td><td><code>pages/Tickets/TicketDetail.tsx</code></td><td>工单详情（980px，含时间线）</td><td>详情抽屉</td></tr>
+        <tr><td><span class="kind">DRAWER</span></td><td><code>pages/Channels/ModelManager.tsx</code></td><td>模型配置（980px，表格）</td><td>大抽屉</td></tr>
+        <tr><td><span class="kind">DRAWER</span></td><td><code>pages/Suppliers/ProxyDrawer.tsx</code></td><td>代理设置（920px）</td><td>大抽屉</td></tr>
+        <tr><td><span class="kind">DRAWER</span></td><td><code>pages/Channels/Detail.tsx</code></td><td>渠道详情（760px）</td><td>详情抽屉</td></tr>
+        <tr><td><span class="kind">DRAWER</span></td><td><code>pages/Projects/Publish.tsx</code></td><td>发布日报（540px）</td><td>表单抽屉</td></tr>
+        <tr><td><span class="kind">DRAWER</span></td><td><code>pages/Tickets/CreateDrawer.tsx</code></td><td>发起工单（560px）</td><td>表单抽屉</td></tr>
+        <tr><td><span class="kind">DRAWER</span></td><td><code>pages/Customers/List.tsx</code></td><td>新增/编辑客户（520px）</td><td>表单抽屉</td></tr>
+        <tr><td><span class="kind">DRAWER</span></td><td><code>pages/Channels/Form.tsx</code> / <code>Suppliers/Form.tsx</code></td><td>新增/编辑渠道、供应商</td><td>表单抽屉</td></tr>
+        <tr><td><span class="kind">DRAWER</span></td><td><code>pages/System/Users.tsx</code> / <code>Roles.tsx</code> / <code>Organization.tsx</code></td><td>用户、角色、组织表单</td><td>表单抽屉</td></tr>
+        <tr><td><span class="kind">DRAWER</span></td><td><code>pages/AiOps/Redemptions.tsx</code> / <code>Form.tsx</code> / <code>UsageDrawer.tsx</code></td><td>兑换码、平台、消费</td><td>表单/详情抽屉</td></tr>
+        <tr><td><span class="kind">DRAWER</span></td><td><code>pages/Sales/Reports.tsx</code> / <code>layouts/MainLayout.tsx</code></td><td>录入订单、设置抽屉</td><td>表单抽屉</td></tr>
+        <tr><td><span class="kind">CONFIRM</span></td><td><code>Customers/List.tsx</code> / <code>System/Users.tsx</code> / <code>Organization.tsx</code> / <code>AnnouncementBoard.tsx</code></td><td>删除客户、用户、部门、公告</td><td>气泡确认规范</td></tr>
+      </tbody>
+    </table>
+    <div class="foot-note">说明 · 以上为静态梳理，未改动任何业务代码 · 完整交互请切换至「弹窗 · 改后 / 抽屉 · 改后」查看</div>
+  </section>
+
+  <!-- ========== 视图 4：改前/改后 ========== -->
+  <section class="view" id="view-compare">
+    <div class="cmp-block">
+      <div class="cmp-head"><span class="tag">MODAL 01</span><h4>发布公告 —— 标题层级与按钮主次</h4></div>
+      <div class="cmp-grid">
+        <div class="cmp-side before">
+          <div class="cmp-label bad"><span class="dot"></span>BEFORE · 现状</div>
+          <div class="mini-old">
+            <div class="mh">发布公告</div>
+            <div class="mb">
+              <div class="fl">* 标题</div><div class="fi">一句话说明</div>
+              <div class="fl">* 正文</div><div class="fi tall">公告内容</div>
+              <div style="text-align:right;font-size:11px;color:#bfbfbf">0 / 2000</div>
+            </div>
+            <div class="mf"><button class="mb-tn">取 消</button><button class="mb-pr">发 布</button></div>
+          </div>
+        </div>
+        <div class="cmp-side">
+          <div class="cmp-label good"><span class="dot"></span>AFTER · 改后</div>
+          <div class="mini-new">
+            <div class="mh"><div class="e">Announcement / 系统公告</div><h5>发布公告</h5></div>
+            <div class="mb">
+              <div class="fl"><span class="req">*</span>&nbsp;标题</div><div class="fi">一句话说明</div>
+              <div class="fl"><span class="req">*</span>&nbsp;正文</div><div class="fi tall">公告内容…</div>
+              <div class="mono" style="text-align:right;font-size:10px;color:var(--text-3)">0 / 2000</div>
+            </div>
+            <div class="mf"><button class="mb-tn">取消</button><button class="mb-pr">发布公告 →</button></div>
+          </div>
+        </div>
+      </div>
+      <div class="cmp-notes">
+        <div class="cmp-note"><span class="mk">01</span><span>标题从 14px 单行字改为 <b>21px/700 + eyebrow 小标</b>，建立"类别—标题—说明"三级层级</span></div>
+        <div class="cmp-note"><span class="mk">02</span><span>顶部加 <b>3px 强调线</b>作为记忆点，弹窗不再是一块空白浮层</span></div>
+        <div class="cmp-note"><span class="mk">03</span><span>字数统计用 <b>等宽字体</b>，数字跳动不抖；按钮取消改文字按钮、主操作文案带动词</span></div>
+      </div>
+    </div>
+
+    <div class="cmp-block">
+      <div class="cmp-head"><span class="tag">MODAL 02</span><h4>供应商充值 —— 字段密度与金额对齐</h4></div>
+      <div class="cmp-grid">
+        <div class="cmp-side before">
+          <div class="cmp-label bad"><span class="dot"></span>BEFORE · 现状</div>
+          <div class="mini-old">
+            <div class="mh">供应商充值</div>
+            <div class="mb">
+              <div class="fl">* 供应商</div><div class="fi">搜索供应商或地址</div>
+              <div class="fl">* 额度</div><div class="fi">输入充值额度</div>
+              <div class="fl">备注</div><div class="fi" style="height:44px">选填</div>
+              <div class="fl">支付图片</div><div class="fi" style="height:48px;border-style:dashed">点击选择支付图片</div>
+            </div>
+            <div class="mf"><button class="mb-tn">取 消</button><button class="mb-pr">保 存</button></div>
+          </div>
+        </div>
+        <div class="cmp-side">
+          <div class="cmp-label good"><span class="dot"></span>AFTER · 改后</div>
+          <div class="mini-new">
+            <div class="mh"><div class="e">Supplier / 供应商资金</div><h5>供应商充值</h5></div>
+            <div class="mb">
+              <div class="fl"><span class="req">*</span>&nbsp;供应商</div><div class="fi">搜索供应商或地址</div>
+              <div class="fl"><span class="req">*</span>&nbsp;额度</div><div class="fi" style="justify-content:space-between"><span>输入充值额度</span><span class="mono">¥</span></div>
+              <div class="fl">备注</div><div class="fi" style="height:44px">选填</div>
+              <div class="hint" style="margin:0 0 11px"><span class="i">i</span>充值后余额即时更新，请核对支付凭证</div>
+            </div>
+            <div class="mf"><button class="mb-tn">取消</button><button class="mb-pr">保存 →</button></div>
+          </div>
+        </div>
+      </div>
+      <div class="cmp-notes">
+        <div class="cmp-note"><span class="mk">01</span><span>金额单位 <b>¥ 右对齐、等宽</b>，输入时数字稳定不跳动</span></div>
+        <div class="cmp-note"><span class="mk">02</span><span>字段标签 <b>13px/600</b>，与 12.5px 正文拉开字重差，不再靠灰色区分</span></div>
+        <div class="cmp-note"><span class="mk">03</span><span>关键操作补一条 <b>可执行的说明</b>，用信息图标引导而非淡灰小字</span></div>
+      </div>
+    </div>
+
+    <div class="cmp-block">
+      <div class="cmp-head"><span class="tag">EMPTY</span><h4>日报空态 —— 从"一片灰"到"有下一步"</h4></div>
+      <div class="cmp-grid">
+        <div class="cmp-side before">
+          <div class="cmp-label bad"><span class="dot"></span>BEFORE · 现状</div>
+          <div class="mini-old" style="min-height:210px">
+            <div class="mh" style="display:flex;justify-content:space-between;align-items:center"><b>2026年10月26日</b><span style="font-size:11px;color:#bfbfbf">周一 · 0条日报</span></div>
+            <div style="height:110px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px">
+              <div style="font-size:30px;color:#e0e0e0">✉</div>
+              <div style="font-size:12px;color:#bfbfbf">这一天还没有日报</div>
+              <div style="font-size:11px;color:#d9d9d9">切换到其他日期查看</div>
+            </div>
+          </div>
+        </div>
+        <div class="cmp-side">
+          <div class="cmp-label good"><span class="dot"></span>AFTER · 改后</div>
+          <div class="mini-new" style="min-height:210px">
+            <div class="mh" style="padding-bottom:12px"><div class="e">Daily Report / 项目日报</div><h5 class="mono" style="font-size:17px">2026年10月26日 · 周日</h5></div>
+            <div style="padding:16px 16px 20px;text-align:center">
+              <div style="font-size:34px;line-height:1;margin-bottom:8px">🗓</div>
+              <div style="font-size:15px;font-weight:700;letter-spacing:-.02em;margin-bottom:5px">这一天还没有日报</div>
+              <div style="font-size:12px;color:var(--text-2);margin-bottom:14px">记录当天进展，方便团队同步</div>
+              <button class="mb-pr" style="height:30px;padding:0 14px">+ 发布日报</button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="cmp-notes">
+        <div class="cmp-note"><span class="mk">01</span><span>日期改用 <b>等宽字体</b>，与"周几/条数"信息分层，不再挤成一行</span></div>
+        <div class="cmp-note"><span class="mk">02</span><span>空态文案 <b>12px 淡灰 → 15px/700</b>，图标不再若有若无，整体可读</span></div>
+        <div class="cmp-note"><span class="mk">03</span><span>最关键：补上 <b>「+ 发布日报」主按钮</b>，把死胡同变成可操作入口</span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ========== 视图 4：字体专项 ========== -->
+  <section class="view" id="view-type">
+    <div class="type-hero">
+      <div class="lbl">TYPOGRAPHY / 字体配对</div>
+      <div class="pair"><span>思源黑体</span> <span class="mono">＋ IBM Plex Mono</span></div>
+      <p>中文正文用 Noto Sans SC（思源黑体）——字形清晰、长文易读；数字、日期、编号、金额、字号统计统一用 IBM Plex Mono，开启 <code class="mono">tabular-nums</code> 等宽数字，表格与弹窗里的数字对齐、跳动不抖。两者分工明确：中文讲可读性，数字讲精确感。</p>
+    </div>
+
+    <div class="scale-grid">
+      <div class="scale-card">
+        <h4>字号与字重阶梯</h4>
+        <div class="sub">TYPE SCALE · 中文正文行高 ≥ 1.7</div>
+        <div class="scale-row"><span class="lbl">H1 标题</span><span class="sample" style="font-size:21px;font-weight:700;letter-spacing:-.03em">发布公告 21/700</span></div>
+        <div class="scale-row"><span class="lbl">H2 卡片</span><span class="sample" style="font-size:15px;font-weight:700">供应商充值 15/700</span></div>
+        <div class="scale-row"><span class="lbl">Body 正文</span><span class="sample" style="font-size:13px">输入充值额度 13/400</span></div>
+        <div class="scale-row"><span class="lbl">Label 字段</span><span class="sample" style="font-size:13px;font-weight:600">工作内容 13/600</span></div>
+        <div class="scale-row"><span class="lbl">Hint 说明</span><span class="sample" style="font-size:11.5px;color:var(--text-2)">选填，可多选 11.5/400</span></div>
+        <div class="scale-row"><span class="lbl">Mono 数字</span><span class="sample mono" style="font-size:13px">2026-11-24 · 0/2000</span></div>
+      </div>
+
+      <div class="scale-card">
+        <h4>字体切换对比</h4>
+        <div class="sub">点击切换 · 看同一段内容的字形差异</div>
+        <div class="font-toggle">
+          <button id="fontOld" class="on">改前 · 系统默认</button>
+          <button id="fontNew">改后 · 思源黑体 + 等宽</button>
+        </div>
+        <div class="font-demo old" id="fontDemo">
+          <h3>发布日报 · 供应商充值</h3>
+          <div class="row"><span class="k">日期</span><span class="nums">2026-11-24 10:20:31</span></div>
+          <div class="row"><span class="k">金额</span><span class="nums">¥ 12,580.50</span></div>
+          <div class="row"><span class="k">字数</span><span class="nums">0 / 2000</span></div>
+          <div class="row"><span class="k">正文</span><span>思源黑体让中文更清晰，等宽数字让表格对齐。</span></div>
+        </div>
+      </div>
+    </div>
+
+    <div style="margin-top:24px;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:20px 22px">
+      <h4 style="font-size:13px;font-weight:700;margin-bottom:12px">落地到 Ant Design 的方式（不改业务结构）</h4>
+      <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:16px">
+        <div><div class="mono" style="font-size:10px;color:var(--accent)">STEP 1</div><div style="font-size:12.5px;color:var(--text-2);margin-top:6px;line-height:1.7">在 <code class="mono">ConfigProvider</code> 的 <code class="mono">theme.token</code> 设 <code class="mono">fontFamily</code> 为思源黑体、<code class="mono">fontSize=13</code>、<code class="mono">borderRadius=6</code>。</div></div>
+        <div><div class="mono" style="font-size:10px;color:var(--accent)">STEP 2</div><div style="font-size:12.5px;color:var(--text-2);margin-top:6px;line-height:1.7">用 <code class="mono">components.Modal</code> 覆盖 <code class="mono">titleFontSize / headerBg</code>，数字类单元格加 <code class="mono">font-variant-numeric: tabular-nums</code>。</div></div>
+        <div><div class="mono" style="font-size:10px;color:var(--accent)">STEP 3</div><div style="font-size:12.5px;color:var(--text-2);margin-top:6px;line-height:1.7">空态抽成统一组件：插画 + 标题 + 说明 + 主按钮；弹窗头部统一加一条 3px 强调线作为视觉记忆点。</div></div>
+      </div>
+    </div>
+
+    <div class="foot-note">原型说明 · 全部样式为独立重绘，未改动 rust_oa/web 任何业务代码 · 明暗主题可用右上角 ◐ 切换 · 已适配 prefers-reduced-motion</div>
+  </section>
+
+</main>
+
+<!-- ============ 弹窗 1：发布公告 ============ -->
+<div class="overlay" id="ov-announce">
+  <div class="modal" role="dialog" aria-modal="true" aria-label="发布公告">
+    <div class="modal-h">
+      <div class="eyebrow">Announcement / 系统公告</div>
+      <h3>发布公告</h3>
+      <p>发布后对所有成员可见，请确认内容准确。</p>
+      <button class="x" data-close aria-label="关闭">×</button>
+    </div>
+    <div class="modal-b">
+      <div class="field">
+        <label><span class="req">*</span>标题</label>
+        <input class="ctrl" placeholder="一句话说明，让成员快速了解主题" maxlength="100">
+      </div>
+      <div class="field">
+        <label><span class="req">*</span>正文</label>
+        <textarea class="ctrl" id="taAnn" placeholder="输入公告内容…" maxlength="2000"></textarea>
+        <div class="count"><b id="cntAnn">0</b> / 2000</div>
+      </div>
+    </div>
+    <div class="modal-f">
+      <div class="left-note">DRAFT · 未发布</div>
+      <button class="btn ghost" data-close>取消</button>
+      <button class="btn primary" data-close>发布公告 →</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============ 弹窗 2：供应商充值 ============ -->
+<div class="overlay" id="ov-recharge">
+  <div class="modal" role="dialog" aria-modal="true" aria-label="供应商充值">
+    <div class="modal-h">
+      <div class="eyebrow">Supplier / 供应商资金</div>
+      <h3>供应商充值</h3>
+      <p>充值后余额即时更新，请核对支付凭证。</p>
+      <button class="x" data-close aria-label="关闭">×</button>
+    </div>
+    <div class="modal-b">
+      <div class="field">
+        <label><span class="req">*</span>供应商</label>
+        <select class="ctrl sel"><option>搜索供应商或地址</option><option>云启科技</option><option>星辰数据</option></select>
+      </div>
+      <div class="field">
+        <label><span class="req">*</span>充值额度</label>
+        <div class="input-wrap"><input class="ctrl" placeholder="输入充值额度" style="padding-right:32px"><span class="unit">CNY</span></div>
+      </div>
+      <div class="field">
+        <label>备注</label>
+        <textarea class="ctrl" style="min-height:72px" placeholder="选填，例如对应的支付单号"></textarea>
+      </div>
+      <div class="field">
+        <label>支付图片</label>
+        <div class="upload"><span class="plus">+</span><span>点击选择或粘贴支付截图<small>支持多张 · 选填</small></span></div>
+      </div>
+    </div>
+    <div class="modal-f">
+      <button class="btn ghost" data-close>取消</button>
+      <button class="btn primary" data-close>保存 →</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============ 弹窗 3：日报空态 ============ -->
+<div class="overlay" id="ov-empty">
+  <div class="modal wide" role="dialog" aria-modal="true" aria-label="日报查看">
+    <div class="modal-h">
+      <div class="eyebrow">Daily Report / 项目日报</div>
+      <h3 class="mono" id="emptyDate" style="font-size:23px">2026年10月26日 · 周日</h3>
+      <p>查看团队当天的工作日报，可按项目标签筛选。</p>
+      <button class="x" data-close aria-label="关闭">×</button>
+    </div>
+    <div class="empty-wrap">
+      <div class="empty-ill">
+        <div class="ring"></div>
+        <div class="card"><i></i><i></i><i></i></div>
+        <div class="badge">+</div>
+      </div>
+      <h4>这一天还没有日报</h4>
+      <p>记录当天进展，方便团队同步与回溯</p>
+      <div class="empty-nav">
+        <button id="prevDay" aria-label="前一天">‹</button>
+        <span class="d" id="emptyCount">0 条日报</span>
+        <button id="nextDay" aria-label="后一天">›</button>
+      </div>
+      <button class="btn primary" data-close>+ 发布日报</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============ 弹窗 4：危险操作确认 ============ -->
+<div class="overlay" id="ov-danger">
+  <div class="modal danger" role="alertdialog" aria-modal="true" aria-label="删除确认">
+    <div class="modal-h">
+      <div class="eyebrow">Danger / 危险操作</div>
+      <h3>删除客户「星云科技」？</h3>
+      <p>此操作不可撤销，请确认影响范围。</p>
+      <button class="x" data-close aria-label="关闭">×</button>
+    </div>
+    <div class="modal-b">
+      <div class="danger-box">
+        <span class="ic">!</span>
+        <div><b>删除后无法恢复</b><p>该客户下的 3 个项目、5 条工单记录会保留，但不再与客户档案关联。请确认这些记录无需追溯客户信息。</p></div>
+      </div>
+      <div class="field">
+        <label>请输入客户名称以确认 <span class="req">*</span></label>
+        <input class="ctrl mono" placeholder="星云科技">
+        <div class="hint"><span class="i">i</span>这是防止误删的二次校验，输入完成后「删除」按钮才会启用</div>
+      </div>
+    </div>
+    <div class="modal-f">
+      <button class="btn ghost" data-close>取消</button>
+      <button class="btn danger" data-close>确认删除 →</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============ 弹窗 5：文本操作（工单） ============ -->
+<div class="overlay" id="ov-textAction">
+  <div class="modal" role="dialog" aria-modal="true" aria-label="标记完成">
+    <div class="modal-h">
+      <div class="eyebrow">Ticket / 工单操作</div>
+      <h3>标记完成</h3>
+      <p>说明本次处理的结果，提交后将通知发起人确认。</p>
+      <button class="x" data-close aria-label="关闭">×</button>
+    </div>
+    <div class="modal-b">
+      <div class="field">
+        <label>处理说明 <span class="req">*</span></label>
+        <textarea class="ctrl" id="taAction" style="min-height:120px" placeholder="例如：已切换备用线路，上游响应恢复正常，观察 24 小时。" maxlength="2000"></textarea>
+        <div class="count"><b id="cntAction">0</b> / 2000</div>
+      </div>
+    </div>
+    <div class="modal-f">
+      <div class="left-note">TK-20261124-001</div>
+      <button class="btn ghost" data-close>取消</button>
+      <button class="btn primary" data-close>确认完成 →</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============ 弹窗 6：阅读详情 ============ -->
+<div class="overlay" id="ov-detail">
+  <div class="modal" role="dialog" aria-modal="true" aria-label="阅读公告">
+    <div class="modal-h">
+      <div class="eyebrow">Announcement / 公告阅读</div>
+      <h3>AI 渠道运营规范（试行）</h3>
+      <div class="detail-meta"><span>张明远</span><span>·</span><span>2026-11-15 14:30</span><span>·</span><span>已编辑</span></div>
+      <button class="x" data-close aria-label="关闭">×</button>
+    </div>
+    <div class="modal-b" style="padding-bottom:24px">
+      <div class="detail-art">✦</div>
+      <div class="detail-body">一、所有新渠道须先经试运行满 7 天，成功率达标后方可上线。
+
+二、连续 24 小时成功率低于 95% 的渠道将被自动暂停，并推送通知给负责人。
+
+三、涉及渠道密钥与倍率的敏感操作须双人复核，禁止单人直接修改生产配置。
+
+四、供应商余额低于预警线时，运营须在两个工作日内完成充值或切换备用渠道。</div>
+    </div>
+  </div>
+</div>
+
+<!-- ============ 弹窗 7：批量操作 ============ -->
+<div class="overlay" id="ov-batch">
+  <div class="modal" role="dialog" aria-modal="true" aria-label="批量设置倍率">
+    <div class="modal-h">
+      <div class="eyebrow">Batch / 批量操作</div>
+      <h3>批量设置倍率</h3>
+      <p>将应用到已选中的 3 个模型。</p>
+      <button class="x" data-close aria-label="关闭">×</button>
+    </div>
+    <div class="modal-b">
+      <div class="batch-tip"><span class="i">i</span><span>留空的字段<b>不会被修改</b>，只更新填写了数值的项。作用范围：<code>gpt-4o</code>、<code>gpt-4o-mini</code>、<code>o1-preview</code></span></div>
+      <div class="grid2">
+        <div class="field"><label>模型倍率</label><div class="input-wrap"><input class="ctrl mono" placeholder="留空不修改" style="padding-right:26px"><span class="unit">×</span></div></div>
+        <div class="field"><label>补全倍率</label><div class="input-wrap"><input class="ctrl mono" placeholder="留空不修改" style="padding-right:26px"><span class="unit">×</span></div></div>
+      </div>
+    </div>
+    <div class="modal-f">
+      <button class="btn ghost" data-close>取消</button>
+      <button class="btn primary" data-close>应用到 3 个模型 →</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============ 弹窗 8：命令面板 ============ -->
+<div class="overlay" id="ov-command">
+  <div class="modal cmd-modal" role="dialog" aria-modal="true" aria-label="命令面板" style="padding:0;overflow:hidden">
+    <input class="ctrl cmd-search" placeholder="搜索页面或功能…" value="日报" aria-label="搜索">
+    <div class="cmd-list">
+      <button class="on"><span class="ci">▤</span><span><strong>日报查看</strong><small>日历查看每日工作</small></span><kbd>↵</kbd></button>
+      <button><span class="ci">✎</span><span><strong>日报发布</strong><small>填写并提交今天的日报</small></span><kbd></kbd></button>
+      <button><span class="ci">◈</span><span><strong>客户管理</strong><small>客户档案与跟进</small></span><kbd></kbd></button>
+      <button><span class="ci">⌁</span><span><strong>问题工单</strong><small>提交与处理问题</small></span><kbd></kbd></button>
+    </div>
+    <div class="cmd-foot">按 Enter 打开首项 · Esc 关闭</div>
+  </div>
+</div>
+
+<!-- ============ 抽屉：发布日报 ============ -->
+<div class="overlay drawer-overlay" id="ov-report">
+  <div class="drawer" role="dialog" aria-modal="true" aria-label="发布日报">
+    <div class="drawer-h">
+      <div class="eyebrow">Daily Report / 日报发布</div>
+      <h3>发布日报</h3>
+      <button class="x" data-close aria-label="关闭">×</button>
+    </div>
+    <div class="drawer-b">
+      <div class="field">
+        <label><span class="req">*</span>项目标签</label>
+        <select class="ctrl sel"><option>选择项目，可多选</option><option>星云智能客服平台</option><option>云启渠道管理系统</option></select>
+        <div class="hint"><span class="i">i</span>选中的项目只作为标签挂在日报上，仍然只发布一条日报</div>
+      </div>
+      <div class="grid2">
+        <div class="field">
+          <label>日期</label>
+          <div class="readonly"><span class="mono">2026-11-24</span></div>
+        </div>
+        <div class="field">
+          <label>姓名</label>
+          <div class="readonly"><span>张明远</span></div>
+        </div>
+      </div>
+      <div class="field">
+        <label>完成状态</label>
+        <select class="ctrl sel"><option>不填则视为未标记</option><option>已完成</option><option>进行中</option><option>跟进中</option></select>
+        <div class="hint"><span class="i">i</span>可选，用于标记这项工作当前的进展</div>
+      </div>
+      <div class="field">
+        <label><span class="req">*</span>工作内容</label>
+        <textarea class="ctrl" id="taReport" style="min-height:190px" placeholder="例如：完成客户管理模块的列表筛选，联调接口并修复 2 个问题。" maxlength="2000"></textarea>
+        <div class="count"><b id="cntReport">0</b> / 2000</div>
+      </div>
+    </div>
+    <div class="drawer-f">
+      <div class="note">自动保存 · 最后编辑 10:24</div>
+      <button class="btn ghost" data-close>取消</button>
+      <button class="btn primary" data-close>提交日报 →</button>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ============ 视图切换 ============ */
+document.querySelectorAll('.proto-tab').forEach(function(tab){
+  tab.addEventListener('click',function(){
+    document.querySelectorAll('.proto-tab').forEach(function(t){t.classList.remove('on')});
+    document.querySelectorAll('.view').forEach(function(v){v.classList.remove('on')});
+    tab.classList.add('on');
+    document.getElementById('view-'+tab.dataset.view).classList.add('on');
+  });
+});
+
+/* ============ 弹窗开关 ============ */
+var openId=null;
+function closeAll(){
+  document.querySelectorAll('.overlay').forEach(function(o){o.classList.remove('on')});
+  openId=null;
+}
+document.querySelectorAll('[data-open]').forEach(function(btn){
+  btn.addEventListener('click',function(){ openId=btn.dataset.open; document.getElementById('ov-'+openId).classList.add('on'); });
+});
+document.querySelectorAll('[data-close]').forEach(function(btn){
+  btn.addEventListener('click',closeAll);
+});
+document.querySelectorAll('.overlay').forEach(function(o){
+  o.addEventListener('mousedown',function(e){ if(e.target===o) closeAll(); });
+});
+document.addEventListener('keydown',function(e){ if(e.key==='Escape') closeAll(); });
+
+/* ============ 字数统计 ============ */
+function bindCount(areaId,countId){
+  var a=document.getElementById(areaId),c=document.getElementById(countId);
+  if(a&&c) a.addEventListener('input',function(){ c.textContent=a.value.length; });
+}
+bindCount('taAnn','cntAnn');
+bindCount('taReport','cntReport');
+bindCount('taAction','cntAction');
+
+/* ============ 空态日期切换（演示交互） ============ */
+var days=[
+  ['2026年10月24日 · 周五',3],['2026年10月25日 · 周六',1],
+  ['2026年10月26日 · 周日',0],['2026年10月27日 · 周一',2]
+];
+var dayIdx=2;
+function renderDay(){
+  document.getElementById('emptyDate').textContent=days[dayIdx][0];
+  document.getElementById('emptyCount').textContent=days[dayIdx][1]+' 条日报';
+}
+document.getElementById('prevDay').addEventListener('click',function(){ if(dayIdx>0){dayIdx--;renderDay();} });
+document.getElementById('nextDay').addEventListener('click',function(){ if(dayIdx<days.length-1){dayIdx++;renderDay();} });
+
+/* ============ 字体切换对比 ============ */
+var demo=document.getElementById('fontDemo');
+var bOld=document.getElementById('fontOld'),bNew=document.getElementById('fontNew');
+bOld.addEventListener('click',function(){ demo.className='font-demo old'; bOld.classList.add('on'); bNew.classList.remove('on'); });
+bNew.addEventListener('click',function(){ demo.className='font-demo new'; bNew.classList.add('on'); bOld.classList.remove('on'); });
+
+/* ============ 主题切换 ============ */
+document.getElementById('themeBtn').addEventListener('click',function(){
+  var root=document.documentElement;
+  root.setAttribute('data-theme', root.getAttribute('data-theme')==='dark'?'light':'dark');
+});
+</script>
+</body>
+</html>

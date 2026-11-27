@@ -1,0 +1,20 @@
+# 统一换行：仓库内存 LF，各平台检出时按系统默认（Windows 仍可用 CRLF 编辑）
+* text=auto
+
+# 批处理必须保留 CRLF，否则 cmd 解析异常
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# 二进制，不要做任何换行/文本处理
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.woff binary
+*.woff2 binary
+*.db binary
+
+# 生成物/锁文件不参与 diff 统计
+Cargo.lock linguist-generated=true
+web/package-lock.json linguist-generated=true

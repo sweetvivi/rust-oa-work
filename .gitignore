@@ -1,0 +1,44 @@
+# 构建产物
+/target
+**/*.rs.bk
+
+# 运行期数据：SQLite 库里有真实账号与业务数据，绝不入库
+/data/
+
+# 本地配置与密钥（.env 里有 JWT/AES/超管口令，deploy.env 里有 NAS 凭据）
+.env
+.env.local
+deploy/deploy.env
+
+# 依赖与前端产物
+web/node_modules/
+web/dist/
+*.tsbuildinfo
+
+# Python 工具（run.py / deploy.py）缓存
+__pycache__/
+*.pyc
+
+# 部署临时文件
+deploy/*.tar
+deploy/*.tar.gz
+deploy/.tmp/
+
+# 编辑器
+.idea/
+.vscode/
+
+*.log
+
+# 注意：Cargo.lock **必须提交**。这是二进制程序，`deploy/Dockerfile` 里用的是
+# `cargo build --locked`，没有 lock 文件新克隆会直接构建失败。
+
+# ── 测试产物 ──────────────────────────────────────────────
+# CDP 脚本运行时生成的 Edge profile（含 cookie/localStorage，脚本退出时可能残留）
+test/**/.edge-*/
+# 截图与抓包产物（含内部数据与账号信息，不入公开仓库）
+test/ui-verify/*.png
+test/ui-verify/*.html
+test/ui-verify/.chunks/
+# 测试过程中的临时输出
+test/ui-verify/*.json

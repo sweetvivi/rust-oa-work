@@ -1,0 +1,79 @@
+# rust_oa · 唯一的 compose 文件（本地和服务器都用这一个）
+#
+# 镜像不在这里 build —— Dockerfile 需要以**仓库根**为上下文（要同时访问
+# web/、crates/、migrations/），写在 compose 里反而容易在服务器上踩空。分两步：
+#
+#   1) 出镜像（在有源码的机器上，仓库根目录执行）
+#        docker build -f deploy/Dockerfile -t rust_oa:latest .
+#   2) 跑起来
+#        cd deploy && docker compose up -d
+#
+# **不需要 .env，不需要 cp 任何模板**：下面每个变量都带默认值，开箱即跑。
+# 要改配置就直接改本文件里那几个默认值（改 `:-` 后面的部分）。
+# 如果更习惯用 .env，在本目录建一个即可，compose 会自动读并覆盖同名变量。
+#
+# 换环境时唯一要改的地方，是 environment 里那个用 ==== 框起来的区块
+# （JWT 密钥、AES 密钥、超管账号）。别处都不用动。
+#
+# 服务器上没有源码时，把这两个文件放同一目录即可，不需要 Dockerfile/源码/.env：
+#   docker-compose.yml、rust_oa-image.tar
+#        docker load -i rust_oa-image.tar
+#        docker compose up -d
+#
+# 升级：本地重新 build → save → 传 tar → load → docker compose up -d
+#      数据库迁移会自动增量执行，无需手工 SQL。
+#
+# 命名约定：所有资源加 oa_ 前缀。数据库是容器内 SQLite，不另起 Postgres。
+#
+# 本机 Windows 开发调试不走 Docker，直接 python run.py 读仓库根 .env，
+# 与本文件无关。
+
+name: oa
+
+services:
+  oa_app:
+    container_name: oa_app
+    image: rust_oa:latest
+    # 镜像是本地 build 或 docker load 进来的，别去 registry 找（那里没有）
+    pull_policy: never
+    restart: unless-stopped
+    ports:
+      - "${PORT:-12323}:12323"
+    environment:
+      OA_SERVER_HOST: 0.0.0.0
+      OA_SERVER_PORT: "12323"
+      # SQLite 文件落在下面的命名卷里。路径相对容器工作目录 /app。
+      OA_DATABASE_URL: sqlite://data/rust_oa.db
+      OA_MIGRATIONS_DIR: /app/migrations
+      OA_WEB_DIST: /app/web/dist
+      RUST_LOG: ${RUST_LOG:-info,sqlx=warn}
+      # ============================================================
+      # 【密钥由 .env 提供，不再在仓库里写死】
+      #
+      #   `python deploy/deploy.py` 会把仓库根 .env 里的真实值写进本目录的 .env；
+      #   本地手动 `docker compose up` 时请自行创建 deploy/.env 并填下面三项，
+      #   缺失会直接报错——宁可起不来，也不要带着默认弱密钥跑起来。
+      #
+      #   JWT / AES 一旦有业务数据写入，就不能再改：
+      #   改 JWT 会使已签发登录态全部失效；
+      #   改 AES 会使已加密的渠道 key 解不开。
+      #   AES 必须是 32 字节原文的 base64。
+      #   默认超管只在 users 表为空时创建一次；留空则不创建。
+      # ============================================================
+      OA_JWT_SECRET: ${OA_JWT_SECRET:?缺少 OA_JWT_SECRET，请在 deploy/.env 或环境变量中设置}
+      OA_AES_KEY_B64: ${OA_AES_KEY_B64:?缺少 OA_AES_KEY_B64（32 字节 base64），请在 deploy/.env 或环境变量中设置}
+      OA_BOOTSTRAP_ADMIN_USER: ${OA_BOOTSTRAP_ADMIN_USER:-}
+      OA_BOOTSTRAP_ADMIN_PASSWORD: ${OA_BOOTSTRAP_ADMIN_PASSWORD:-}
+      # ============================================================
+    volumes:
+      - oa_data:/app/data
+    networks:
+      - oa_net
+
+volumes:
+  oa_data:
+    name: oa_data
+
+networks:
+  oa_net:
+    name: oa_net

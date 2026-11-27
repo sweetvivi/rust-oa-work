@@ -1,0 +1,18 @@
+# 构建上下文从仓库根送进 Docker。target/ 和 node_modules 有好几个 G，
+# 不排除的话 “Sending build context” 会卡很久，而且会把宿主机的调试产物带进去。
+
+target
+web/node_modules
+web/dist
+web/tsconfig*.tsbuildinfo
+
+deploy/*.tar
+data
+.git
+.idea
+.vscode
+docs
+**/*.md
+.env
+.env.local
+*.log
